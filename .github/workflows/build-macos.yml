@@ -4,19 +4,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: suerte-macos-v0.1.3-rc.1
+  group: suerte-macos-v0.1.3-rc.3
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: v0.1.3-rc.1
-  SOURCE_ASSET: Suerte-macOS-arm64-source-0.1.3-rc.1.zip
-  SOURCE_SHA256: 39c6f0483d4b3ecd64b04fcb70687a41cb66a837ab54c256f7f549c48611f1de
+  RELEASE_TAG: v0.1.3-rc.3
+  SOURCE_ASSET: Suerte-macOS-arm64-source-0.1.3-rc.3.zip
+  SOURCE_SHA256: 5147f57d11803b8360cbb47973ee36d1429405a3ce1a57ad654da392044b530c
 
 jobs:
   build:
+    if: github.event.repository.private == false
     runs-on: macos-15
     timeout-minutes: 35
 
@@ -50,6 +51,10 @@ jobs:
           test "$(node -p 'require("./package.json").version')" = "${RELEASE_TAG#v}"
           npm ci --include=dev --include=optional
           npm test
+          npm run build
+          node node_modules/electron/cli.js tests/cloud-button.cjs
+          node node_modules/electron/cli.js tests/join-window.cjs
+          node node_modules/electron/cli.js tests/join-window.cjs --camera
 
       - name: Build ARM64 DMG with ad-hoc signing
         working-directory: Suerte
@@ -85,14 +90,10 @@ jobs:
           node scripts/check-packaged-voice.cjs "$resources" "$executable"
           printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
 
-      - name: Upload the verified DMG to the existing release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DMG_PATH: ${{ steps.verify.outputs.dmg }}
-        run: |
-          test "$(basename "$DMG_PATH")" = "Suerte-Setup-${RELEASE_TAG#v}-arm64.dmg"
-          gh release upload "$RELEASE_TAG" "$DMG_PATH" --repo "$GITHUB_REPOSITORY" --clobber
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$(basename "$DMG_PATH")"
-          curl --fail --location --retry 4 --retry-all-errors --output "$RUNNER_TEMP/downloaded.dmg" "$url"
-          cmp "$DMG_PATH" "$RUNNER_TEMP/downloaded.dmg"
+      - name: Save verified DMG as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Suerte-macOS-arm64-0.1.3-rc.3
+          path: Suerte/dist/Suerte-Setup-0.1.3-rc.3-arm64.dmg
+          if-no-files-found: error
+          retention-days: 1
